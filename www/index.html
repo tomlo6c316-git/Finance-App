@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>儲蓄與漏財診斷（離線版）</title>
+<title>儲蓄與漏財診斷（離線同步版）</title>
 <style>
   :root {
     --bg: #0f172a;
@@ -38,18 +38,9 @@
     margin-bottom: 14px;
   }
   .summary-title { font-size: 15px; font-weight: 700; margin-bottom: 10px; }
-  .kpi-grid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 10px;
-    margin-bottom: 12px;
-  }
+  .kpi-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 12px; }
   @media (min-width: 600px) { .kpi-grid { grid-template-columns: repeat(4, 1fr); } }
-  .kpi {
-    background: var(--card-2);
-    border-radius: 10px;
-    padding: 10px;
-  }
+  .kpi { background: var(--card-2); border-radius: 10px; padding: 10px; }
   .kpi-label { font-size: 12px; color: var(--muted); }
   .kpi-val { font-size: 18px; font-weight: 700; margin-top: 4px; }
   .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
@@ -108,6 +99,7 @@
     font-weight: 600;
   }
   .btn-primary { background: var(--accent); color: #082f49; width: 100%; }
+  .btn-green { background: var(--green); color: #052e16; width: 100%; }
   .btn-secondary { background: var(--card-2); color: var(--text); border: 1px solid var(--border); }
   .btn-danger { background: #7f1d1d; color: #fecaca; }
   .btn-sm { padding: 5px 9px; font-size: 12px; }
@@ -119,13 +111,15 @@
   .table-wrap { overflow-x: auto; }
   .actions { display: flex; gap: 6px; justify-content: flex-end; }
   .msg { font-size: 12px; color: var(--green); margin-top: 8px; min-height: 18px; }
+  .msg-err { color: #f87171; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
 </style>
 </head>
 <body>
 <div class="container">
   <h1>
     <span>💰 儲蓄與漏財診斷</span>
-    <span class="badge">純離線本機儲存</span>
+    <span class="badge" id="syncBadge">離線本機版</span>
   </h1>
 
   <!-- 置頂：本月即時總結 -->
@@ -134,10 +128,10 @@
   <!-- 分頁導覽 -->
   <div class="tabs">
     <button class="tab-btn active" onclick="switchTab('quick', this)">⚡ 極速記帳</button>
-    <button class="tab-btn" onclick="switchTab('fixed', this)">📌 固定開支設定</button>
+    <button class="tab-btn" onclick="switchTab('fixed', this)">📌 固定開支</button>
     <button class="tab-btn" onclick="switchTab('diag', this)">🚨 漏財診斷</button>
     <button class="tab-btn" onclick="switchTab('tx', this)">📋 明細修改</button>
-    <button class="tab-btn" onclick="switchTab('budget', this)">⚙️ 預算與備份</button>
+    <button class="tab-btn" onclick="switchTab('budget', this)">☁️ 同步與設定</button>
   </div>
 
   <!-- TAB 1: 極速記帳 -->
@@ -148,7 +142,7 @@
     </div>
 
     <div class="card">
-      <h3>2️⃣ 常用車費一鍵記帳</h3>
+      <h3>2️⃣ 常用車費／早餐一鍵記帳</h3>
       <div class="preset-grid" id="busPresets"></div>
     </div>
 
@@ -195,13 +189,13 @@
   <!-- TAB 2: 固定開支設定 -->
   <div id="panel-fixed" class="panel">
     <div class="card">
-      <h3>➕ 新增固定開支項目</h3>
+      <h3>➕ 新增／修改固定開支項目</h3>
       <form id="fixedForm" onsubmit="handleSaveFixed(event)">
         <input type="hidden" id="fixedEditId">
         <div class="grid-2">
           <div>
             <label>項目名稱</label>
-            <input type="text" id="fixedName" placeholder="例：家用、保險、管理費" required>
+            <input type="text" id="fixedName" placeholder="例：家用、早餐、保險" required>
           </div>
           <div>
             <label>每月金額 (HK$)</label>
@@ -290,7 +284,7 @@
     </div>
 
     <div class="card">
-      <h3>📋 全部支出明細</h3>
+      <h3>📋 全部支出明細（☁️已同步 / 📱本機待上傳）</h3>
       <div class="table-wrap">
         <table>
           <thead>
@@ -302,8 +296,28 @@
     </div>
   </div>
 
-  <!-- TAB 5: 預算與備份 -->
+  <!-- TAB 5: 同步與設定 -->
   <div id="panel-budget" class="panel">
+    <div class="card">
+      <h3>☁️ Google Sheet（My_Finance_DB）同步</h3>
+      <div class="grid-2">
+        <div>
+          <label>Apps Script 網址 (GAS_URL)</label>
+          <input type="url" id="syncGasUrl" placeholder="https://script.google.com/macros/s/.../exec" onchange="saveSyncConfig()">
+        </div>
+        <div>
+          <label>存取密碼 (API_TOKEN)</label>
+          <input type="password" id="syncApiToken" placeholder="與 Apps Script 相同的密碼" onchange="saveSyncConfig()">
+        </div>
+      </div>
+      <div class="grid-2" style="margin-top:12px;">
+        <button type="button" class="btn-primary" onclick="pullFromGoogleSheet()">⬇️ 從 Google Sheet 同步到手機</button>
+        <button type="button" class="btn-green" onclick="pushToGoogleSheet()">⬆️ 上傳離線新帳目到 Google Sheet</button>
+      </div>
+      <div class="msg" id="syncStatusMsg"></div>
+      <div class="hint" id="syncMetaHint"></div>
+    </div>
+
     <div class="card">
       <h3>⚙️ 月入與儲蓄目標</h3>
       <div class="grid-2">
@@ -342,7 +356,7 @@
     </div>
 
     <div class="card">
-      <h3>💾 本機資料備份與還原</h3>
+      <h3>💾 本機 JSON 備份與還原</h3>
       <div style="display:flex; gap:8px; flex-wrap:wrap;">
         <button type="button" class="btn-secondary" onclick="exportJson()">⬇️ 匯出備份 (.json)</button>
         <label class="btn-secondary" style="cursor:pointer; margin:0;">
@@ -360,6 +374,7 @@ const STORAGE_KEY = "HK_FINANCE_OFFLINE_V1";
 
 const DEFAULT_STATE = {
   config: { income: 33500, targetSavings: 4500 },
+  sync: { gasUrl: "", apiToken: "", lastSync: "" },
   fixedBills: [
     { id: "f1", name: "家用", amount: 20000, payment: "銀行轉帳", note: "每月家用" },
     { id: "f2", name: "電話費", amount: 293, payment: "信用卡", note: "電話月費" },
@@ -372,7 +387,8 @@ const DEFAULT_STATE = {
     { label: "89X", fare: 8.6, cat: "其它車費" },
     { label: "1A", fare: 8.2, cat: "其它車費" },
     { label: "78C", fare: 19.6, cat: "其它車費" },
-    { label: "13M", fare: 5.1, cat: "其它車費" }
+    { label: "13M", fare: 5.1, cat: "其它車費" },
+    { label: "🍳 早餐", fare: 45, cat: "早餐" }
   ],
   budgets: [
     { cat: "家用", limit: 20000, hr: false },
@@ -382,6 +398,7 @@ const DEFAULT_STATE = {
     { cat: "HKT 附加費", limit: 20, hr: false },
     { cat: "固定車費", limit: 1205, hr: false },
     { cat: "其它車費", limit: 300, hr: false },
+    { cat: "早餐", limit: 1350, hr: false },
     { cat: "的士", limit: 600, hr: false },
     { cat: "家庭用品", limit: 600, hr: false },
     { cat: "倉鼠用品", limit: 400, hr: false },
@@ -391,27 +408,20 @@ const DEFAULT_STATE = {
     { cat: "啤酒小食", limit: 1000, hr: true },
     { cat: "其他", limit: 500, hr: false }
   ],
-  transactions: [
-    { id: "t1", date: "2026-09-30", cat: "固定車費", payment: "八達通", amount: 1257.4, note: "八達通月結：交通" },
-    { id: "t2", date: "2026-09-30", cat: "假日飲食", payment: "八達通", amount: 1357.5, note: "八達通月結：吃喝" },
-    { id: "t3", date: "2026-09-30", cat: "啤酒小食", payment: "八達通", amount: 1034.4, note: "八達通月結：生活/其他" },
-    { id: "t4", date: "2026-10-31", cat: "固定車費", payment: "八達通", amount: 1304.9, note: "八達通月結：交通" },
-    { id: "t5", date: "2026-10-31", cat: "假日飲食", payment: "八達通", amount: 2186.0, note: "八達通月結：吃喝" },
-    { id: "t6", date: "2026-10-31", cat: "啤酒小食", payment: "八達通", amount: 1323.7, note: "八達通月結：生活/其他" },
-    { id: "t7", date: "2026-11-30", cat: "固定車費", payment: "八達通", amount: 1276.9, note: "八達通月結：交通" },
-    { id: "t8", date: "2026-11-30", cat: "假日飲食", payment: "八達通", amount: 1254.0, note: "八達通月結：吃喝" },
-    { id: "t9", date: "2026-11-30", cat: "啤酒小食", payment: "八達通", amount: 1014.7, note: "八達通月結：生活/其他" },
-    { id: "t10", date: "2026-09-01", cat: "家用", payment: "銀行轉帳", amount: 20000, note: "每月家用" },
-    { id: "t11", date: "2026-10-01", cat: "家用", payment: "銀行轉帳", amount: 20000, note: "每月家用" },
-    { id: "t12", date: "2026-11-01", cat: "家用", payment: "銀行轉帳", amount: 20000, note: "每月家用" }
-  ]
+  transactions: []
 };
 
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return structuredClone(DEFAULT_STATE);
-    return { ...structuredClone(DEFAULT_STATE), ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw);
+    return {
+      ...structuredClone(DEFAULT_STATE),
+      ...parsed,
+      config: { ...DEFAULT_STATE.config, ...(parsed.config || {}) },
+      sync: { ...DEFAULT_STATE.sync, ...(parsed.sync || {}) }
+    };
   } catch (e) {
     return structuredClone(DEFAULT_STATE);
   }
@@ -428,375 +438,125 @@ function getHkTodayStr() {
   return hk.toISOString().slice(0, 10);
 }
 
+function toHkDateStr(val) {
+  const s = String(val || "").trim();
+  if (!s) return "";
+  if (s.includes("T") || s.includes("Z")) {
+    const d = new Date(s);
+    if (!isNaN(d.getTime())) {
+      const hk = new Date(d.getTime() + 8 * 3600 * 1000);
+      return hk.toISOString().slice(0, 10);
+    }
+  }
+  return s.slice(0, 10);
+}
+
+function isTruthy(val) {
+  return ["TRUE", "1", "YES"].includes(String(val).trim().toUpperCase());
+}
+
 function getFixedTotal() {
   return state.fixedBills.reduce((sum, item) => sum + Number(item.amount || 0), 0);
 }
 
-function switchTab(name, btn) {
-  document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
-  document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
-  document.getElementById("panel-" + name).classList.add("active");
-  if (btn) btn.classList.add("active");
-  renderAll();
+function setSyncMsg(text, isError = false) {
+  const el = document.getElementById("syncStatusMsg");
+  el.textContent = text;
+  el.className = isError ? "msg msg-err" : "msg";
 }
 
-function renderTopSummary() {
-  const todayStr = getHkTodayStr();
-  const ym = todayStr.slice(0, 7);
-  const [y, m] = ym.split("-").map(Number);
-  const nowHk = new Date(new Date().getTime() + (8 * 60 + new Date().getTimezoneOffset()) * 60000);
-  const daysInMonth = new Date(y, m, 0).getDate();
-  const daysLeft = Math.max(1, daysInMonth - nowHk.getDate() + 1);
-
-  const fixedTotal = getFixedTotal();
-  const fixedNames = new Set(state.fixedBills.map(f => f.name));
-  const maxSpend = Number(state.config.income) - Number(state.config.targetSavings);
-
-  const mTx = state.transactions.filter(t => String(t.date).startsWith(ym));
-  const spent = mTx.reduce((s, t) => s + Number(t.amount || 0), 0);
-  const fixedBooked = mTx.filter(t => fixedNames.has(t.cat)).reduce((s, t) => s + Number(t.amount || 0), 0);
-  const effectiveSpent = spent + Math.max(0, fixedTotal - fixedBooked);
-  const remaining = maxSpend - effectiveSpent;
-  const safeDaily = Math.max(0, remaining) / daysLeft;
-  const projSavings = Number(state.config.income) - effectiveSpent;
-  const pct = maxSpend > 0 ? Math.min(Math.max(effectiveSpent / maxSpend * 100, 0), 100) : 0;
-
-  const hrCats = state.budgets.filter(b => b.hr);
-  const hrHtml = hrCats.map(b => {
-    const cSpent = mTx.filter(t => t.cat === b.cat).reduce((s, t) => s + Number(t.amount || 0), 0);
-    const rem = Number(b.limit) - cSpent;
-    const icon = rem < 0 ? "🔴" : (cSpent >= b.limit * 0.75 ? "🟡" : "🟢");
-    return `<div class="hr-pill">${icon} <b>${b.cat}</b><br>餘 $${rem.toFixed(0)} / $${Number(b.limit).toFixed(0)}</div>`;
-  }).join("");
-
-  document.getElementById("topSummary").innerHTML = `
-    <div class="summary-title">📊 本月即時總結（${ym}｜剩餘 ${daysLeft} 天｜固定底盤 $${fixedTotal.toFixed(2)}）</div>
-    <div class="kpi-grid">
-      <div class="kpi"><div class="kpi-label">本月已記支出</div><div class="kpi-val">$${spent.toFixed(0)}</div></div>
-      <div class="kpi"><div class="kpi-label">尚可消費額度</div><div class="kpi-val">$${remaining.toFixed(0)}</div><div class="kpi-sub">已預扣固定帳單</div></div>
-      <div class="kpi"><div class="kpi-label">今日安全可用</div><div class="kpi-val">$${safeDaily.toFixed(0)}/日</div></div>
-      <div class="kpi"><div class="kpi-label">預計本月結餘</div><div class="kpi-val">$${projSavings.toFixed(0)}</div><div class="kpi-sub">目標 $${Number(state.config.targetSavings).toFixed(0)}</div></div>
-    </div>
-    <div class="progress-wrap"><div class="progress-bar" style="width:${pct.toFixed(1)}%"></div></div>
-    <div class="progress-text">消費進度：$${effectiveSpent.toFixed(0)} / 紅線 $${maxSpend.toFixed(0)}（${pct.toFixed(1)}%）</div>
-    <div class="hr-row">${hrHtml}</div>
-  `;
+function saveSyncConfig() {
+  state.sync.gasUrl = document.getElementById("syncGasUrl").value.trim();
+  state.sync.apiToken = document.getElementById("syncApiToken").value.trim();
+  saveState();
 }
 
-function renderQuickTab() {
-  const ym = getHkTodayStr().slice(0, 7);
-  const fixedTotal = getFixedTotal();
-  const already = state.transactions.some(t => String(t.date).startsWith(ym) && t.note === "【固定帳單匯入】");
-
-  const area = document.getElementById("fixedImportArea");
-  if (already) {
-    area.innerHTML = `<div style="color:var(--green); font-size:13px;">✅ ${ym} 固定帳單（共 ${state.fixedBills.length} 項，合計 $${fixedTotal.toFixed(2)}）已匯入。</div>`;
-  } else {
-    area.innerHTML = `<button class="btn-primary" onclick="importFixedBills()">📅 一鍵匯入本月 ${state.fixedBills.length} 項固定帳單（$${fixedTotal.toFixed(2)}）</button>`;
+async function pullFromGoogleSheet() {
+  saveSyncConfig();
+  const { gasUrl, apiToken } = state.sync;
+  if (!gasUrl || !apiToken) {
+    setSyncMsg("請先輸入 Apps Script 網址 (GAS_URL) 及密碼 (API_TOKEN)。", true);
+    return;
   }
 
-  document.getElementById("busPresets").innerHTML = state.busPresets.map(p =>
-    `<button class="btn-secondary" onclick="quickBus('${p.label}', ${p.fare}, '${p.cat}')">🚌 ${p.label}<br>$${p.fare}</button>`
-  ).join("");
+  setSyncMsg("⏳ 正在從 Google Sheet 下載最新資料...");
+  try {
+    const url = `${gasUrl}${gasUrl.includes("?") ? "&" : "?"}token=${encodeURIComponent(apiToken)}`;
+    const resp = await fetch(url, { method: "GET" });
+    if (!resp.ok) throw new Error(`HTTP 錯誤 (${resp.status})`);
+    const data = await resp.json();
+    if (data.status !== "ok") throw new Error(data.message || "Apps Script 回傳錯誤");
 
-  const opts = state.budgets.map(b => `<option value="${b.cat}">${b.cat}</option>`).join("");
-  document.getElementById("txCategory").innerHTML = opts;
-  document.getElementById("editTxCat").innerHTML = opts;
+    // 1. 保留手機上尚未上傳的離線帳目
+    const unsyncedLocal = state.transactions.filter(t => t.synced === false);
+
+    // 2. 載入 Google Sheet 的 Transactions
+    const remoteTx = (data.transactions || []).map((r, i) => ({
+      id: "gs_" + (r.SheetRow || i) + "_" + toHkDateStr(r.Date),
+      date: toHkDateStr(r.Date),
+      type: r.Type || "支出",
+      cat: String(r.Category || "其他"),
+      payment: String(r.Payment || "八達通"),
+      amount: Number(r.Amount || 0),
+      note: String(r.Note || ""),
+      synced: true
+    })).filter(r => r.date && r.type === "支出");
+
+    state.transactions = [...remoteTx, ...unsyncedLocal];
+
+    // 3. 載入 Google Sheet 的 Budget 分類
+    if (Array.isArray(data.budget) && data.budget.length > 0) {
+      state.budgets = data.budget.map(b => ({
+        cat: String(b.Category || "").trim(),
+        limit: Number(b.Monthly_Limit || 0),
+        hr: isTruthy(b.Is_High_Risk)
+      })).filter(b => b.cat);
+      if (!state.budgets.some(b => b.cat === "其他")) {
+        state.budgets.push({ cat: "其他", limit: 500, hr: false });
+      }
+    }
+
+    state.sync.lastSync = new Date().toLocaleString("zh-HK");
+    saveState();
+    renderAll();
+    setSyncMsg(`✅ 同步成功！已載入 ${remoteTx.length} 筆帳目及 ${state.budgets.length} 項預算分類。`);
+  } catch (err) {
+    setSyncMsg(`❌ 同步失敗：${err.message}`, true);
+  }
 }
 
-function importFixedBills() {
-  const today = getHkTodayStr();
-  state.fixedBills.forEach((f, i) => {
-    state.transactions.push({
-      id: "fx_" + Date.now() + "_" + i,
-      date: today,
-      cat: f.name,
-      payment: f.payment,
-      amount: Number(f.amount),
-      note: f.note ? `${f.note} 【固定帳單匯入】` : "【固定帳單匯入】"
+async function pushToGoogleSheet() {
+  saveSyncConfig();
+  const { gasUrl, apiToken } = state.sync;
+  if (!gasUrl || !apiToken) {
+    setSyncMsg("請先輸入 Apps Script 網址 (GAS_URL) 及密碼 (API_TOKEN)。", true);
+    return;
+  }
+
+  const pending = state.transactions.filter(t => t.synced === false);
+  if (pending.length === 0) {
+    setSyncMsg("✅ 目前沒有待上傳的離線帳目。");
+    return;
+  }
+
+  setSyncMsg(`⏳ 正在上傳 ${pending.length} 筆離線帳目到 Google Sheet...`);
+  try {
+    const hrSet = new Set(state.budgets.filter(b => b.hr).map(b => b.cat));
+    const fixedSet = new Set(state.fixedBills.map(f => f.name));
+    const rows = pending.map(t => {
+      const tag = fixedSet.has(t.cat) ? "固定開支" : (hrSet.has(t.cat) ? "重點監控" : (t.cat === "的士" ? "彈性" : "必要"));
+      return [t.date, "支出", t.cat, tag, t.payment, Number(t.amount), t.note || ""];
     });
-  });
-  saveState();
-  renderAll();
-}
 
-function quickBus(label, fare, cat) {
-  state.transactions.push({
-    id: "bus_" + Date.now(),
-    date: getHkTodayStr(),
-    cat,
-    payment: "八達通",
-    amount: Number(fare),
-    note: label
-  });
-  saveState();
-  renderAll();
-}
+    const url = `${gasUrl}${gasUrl.includes("?") ? "&" : "?"}token=${encodeURIComponent(apiToken)}`;
+    // 使用 text/plain 避免 Apps Script CORS preflight 攔截
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: "append", token: apiToken, rows })
+    });
+    if (!resp.ok) throw new Error(`HTTP 錯誤 (${resp.status})`);
+    const res = await resp.json();
+    if (res.status !== "ok") throw new Error(res.message || "上傳失敗");
 
-function handleAddTx(e) {
-  e.preventDefault();
-  const amt = Number(document.getElementById("txAmount").value);
-  if (amt <= 0) return;
-  state.transactions.push({
-    id: "tx_" + Date.now(),
-    date: document.getElementById("txDate").value,
-    cat: document.getElementById("txCategory").value,
-    payment: document.getElementById("txPayment").value,
-    amount: amt,
-    note: document.getElementById("txNote").value.trim()
-  });
-  saveState();
-  document.getElementById("txAmount").value = "";
-  document.getElementById("txNote").value = "";
-  document.getElementById("txMsg").textContent = "✅ 已儲存記帳";
-  renderAll();
-}
-
-function renderFixedTab() {
-  const tbody = document.getElementById("fixedListBody");
-  tbody.innerHTML = state.fixedBills.map(f => `
-    <tr>
-      <td><b>${f.name}</b></td>
-      <td>${f.payment}</td>
-      <td>${f.note || ""}</td>
-      <td class="num">$${Number(f.amount).toFixed(2)}</td>
-      <td class="num">
-        <div class="actions">
-          <button class="btn-secondary btn-sm" onclick="editFixed('${f.id}')">改</button>
-          <button class="btn-danger btn-sm" onclick="deleteFixed('${f.id}')">刪</button>
-        </div>
-      </td>
-    </tr>
-  `).join("");
-}
-
-function handleSaveFixed(e) {
-  e.preventDefault();
-  const editId = document.getElementById("fixedEditId").value;
-  const item = {
-    id: editId || ("f_" + Date.now()),
-    name: document.getElementById("fixedName").value.trim(),
-    amount: Number(document.getElementById("fixedAmount").value),
-    payment: document.getElementById("fixedPayment").value,
-    note: document.getElementById("fixedNote").value.trim()
-  };
-  if (!item.name) return;
-
-  if (editId) {
-    state.fixedBills = state.fixedBills.map(f => f.id === editId ? item : f);
-  } else {
-    state.fixedBills.push(item);
-    if (!state.budgets.some(b => b.cat === item.name)) {
-      state.budgets.push({ cat: item.name, limit: item.amount, hr: false });
-    }
-  }
-  saveState();
-  resetFixedForm();
-  renderAll();
-}
-
-function editFixed(id) {
-  const f = state.fixedBills.find(x => x.id === id);
-  if (!f) return;
-  document.getElementById("fixedEditId").value = f.id;
-  document.getElementById("fixedName").value = f.name;
-  document.getElementById("fixedAmount").value = f.amount;
-  document.getElementById("fixedPayment").value = f.payment;
-  document.getElementById("fixedNote").value = f.note || "";
-  document.getElementById("fixedSubmitBtn").textContent = "💾 儲存固定開支修改";
-  document.getElementById("fixedCancelBtn").style.display = "inline-block";
-}
-
-function deleteFixed(id) {
-  state.fixedBills = state.fixedBills.filter(x => x.id !== id);
-  saveState();
-  renderAll();
-}
-
-function resetFixedForm() {
-  document.getElementById("fixedEditId").value = "";
-  document.getElementById("fixedForm").reset();
-  document.getElementById("fixedSubmitBtn").textContent = "➕ 新增固定開支";
-  document.getElementById("fixedCancelBtn").style.display = "none";
-}
-
-function renderDiagTab() {
-  const ymNow = getHkTodayStr().slice(0, 7);
-  const monthsSet = new Set([ymNow, ...state.transactions.map(t => String(t.date).slice(0, 7)).filter(Boolean)]);
-  const months = Array.from(monthsSet).sort().reverse();
-  const sel = document.getElementById("diagMonth");
-  const prevVal = sel.value;
-  sel.innerHTML = months.map(m => `<option value="${m}">${m}</option>`).join("");
-  sel.value = months.includes(prevVal) ? prevVal : ymNow;
-
-  const mTx = state.transactions.filter(t => String(t.date).startsWith(sel.value));
-  const hrCats = state.budgets.filter(b => b.hr);
-  document.getElementById("diagHighRisk").innerHTML = hrCats.map(b => {
-    const spent = mTx.filter(t => t.cat === b.cat).reduce((s, t) => s + Number(t.amount || 0), 0);
-    const pct = b.limit > 0 ? Math.min(spent / b.limit * 100, 100) : 0;
-    const color = spent >= b.limit ? "var(--red)" : (spent >= b.limit * 0.75 ? "var(--yellow)" : "var(--green)");
-    return `
-      <div style="margin-bottom:10px;">
-        <div style="display:flex; justify-content:space-between; font-size:13px;">
-          <span><b>${b.cat}</b></span>
-          <span>$${spent.toFixed(0)} / $${Number(b.limit).toFixed(0)}（剩餘 $${(b.limit - spent).toFixed(0)}）</span>
-        </div>
-        <div class="progress-wrap"><div class="progress-bar" style="width:${pct.toFixed(1)}%; background:${color};"></div></div>
-      </div>`;
-  }).join("");
-
-  document.getElementById("diagBudgetBody").innerHTML = state.budgets.map(b => {
-    const list = mTx.filter(t => t.cat === b.cat);
-    const spent = list.reduce((s, t) => s + Number(t.amount || 0), 0);
-    const rem = Number(b.limit) - spent;
-    const rate = b.limit > 0 ? (spent / b.limit * 100).toFixed(1) + "%" : "-";
-    return `
-      <tr>
-        <td>${b.cat}</td>
-        <td class="num">${list.length}</td>
-        <td class="num">$${spent.toFixed(2)}</td>
-        <td class="num">$${Number(b.limit).toFixed(2)}</td>
-        <td class="num">$${rem.toFixed(2)}</td>
-        <td class="num">${rate}</td>
-      </tr>`;
-  }).join("");
-}
-
-function renderTxTab() {
-  const sorted = [...state.transactions].sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  document.getElementById("txListBody").innerHTML = sorted.map(t => `
-    <tr>
-      <td>${t.date}</td>
-      <td>${t.cat}</td>
-      <td>${t.payment}</td>
-      <td>${t.note || ""}</td>
-      <td class="num">$${Number(t.amount).toFixed(2)}</td>
-      <td class="num">
-        <div class="actions">
-          <button class="btn-secondary btn-sm" onclick="startEditTx('${t.id}')">改</button>
-          <button class="btn-danger btn-sm" onclick="deleteTx('${t.id}')">刪</button>
-        </div>
-      </td>
-    </tr>
-  `).join("");
-}
-
-function startEditTx(id) {
-  const t = state.transactions.find(x => x.id === id);
-  if (!t) return;
-  document.getElementById("editTxCard").style.display = "block";
-  document.getElementById("editTxId").value = t.id;
-  document.getElementById("editTxDate").value = t.date;
-  document.getElementById("editTxCat").value = t.cat;
-  document.getElementById("editTxAmt").value = t.amount;
-  document.getElementById("editTxPay").value = t.payment;
-  document.getElementById("editTxNote").value = t.note || "";
-}
-
-function handleUpdateTx(e) {
-  e.preventDefault();
-  const id = document.getElementById("editTxId").value;
-  state.transactions = state.transactions.map(t => t.id === id ? {
-    ...t,
-    date: document.getElementById("editTxDate").value,
-    cat: document.getElementById("editTxCat").value,
-    amount: Number(document.getElementById("editTxAmt").value),
-    payment: document.getElementById("editTxPay").value,
-    note: document.getElementById("editTxNote").value.trim()
-  } : t);
-  saveState();
-  document.getElementById("editTxCard").style.display = "none";
-  renderAll();
-}
-
-function deleteTx(id) {
-  state.transactions = state.transactions.filter(t => t.id !== id);
-  saveState();
-  renderAll();
-}
-
-function renderBudgetTab() {
-  document.getElementById("cfgIncome").value = state.config.income;
-  document.getElementById("cfgSavings").value = state.config.targetSavings;
-  document.getElementById("budgetListBody").innerHTML = state.budgets.map((b, idx) => `
-    <tr>
-      <td>${b.cat}</td>
-      <td>${b.hr ? "🔴 是" : "否"}</td>
-      <td class="num">$${Number(b.limit).toFixed(2)}</td>
-      <td class="num"><button class="btn-danger btn-sm" onclick="deleteBudget(${idx})">刪</button></td>
-    </tr>
-  `).join("");
-}
-
-function saveConfig() {
-  state.config.income = Number(document.getElementById("cfgIncome").value || 0);
-  state.config.targetSavings = Number(document.getElementById("cfgSavings").value || 0);
-  saveState();
-  renderTopSummary();
-}
-
-function handleAddBudget(e) {
-  e.preventDefault();
-  const cat = document.getElementById("bgCatName").value.trim();
-  const limit = Number(document.getElementById("bgCatLimit").value);
-  const hr = document.getElementById("bgCatHR").checked;
-  if (!cat) return;
-  const idx = state.budgets.findIndex(b => b.cat === cat);
-  if (idx >= 0) state.budgets[idx] = { cat, limit, hr };
-  else state.budgets.push({ cat, limit, hr });
-  saveState();
-  document.getElementById("bgCatName").value = "";
-  renderAll();
-}
-
-function deleteBudget(idx) {
-  state.budgets.splice(idx, 1);
-  saveState();
-  renderAll();
-}
-
-function exportJson() {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `finance_backup_${getHkTodayStr()}.json`;
-  a.click();
-}
-
-function importJson(e) {
-  const file = e.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    try {
-      state = JSON.parse(reader.result);
-      saveState();
-      renderAll();
-    } catch (err) {
-      alert("JSON 格式無效");
-    }
-  };
-  reader.readAsText(file);
-}
-
-function resetDemoData() {
-  if (!confirm("確定重設為預設資料？")) return;
-  state = structuredClone(DEFAULT_STATE);
-  saveState();
-  renderAll();
-}
-
-function renderAll() {
-  renderTopSummary();
-  renderQuickTab();
-  renderFixedTab();
-  renderDiagTab();
-  renderTxTab();
-  renderBudgetTab();
-}
-
-document.getElementById("txDate").value = getHkTodayStr();
-renderAll();
-</script>
-</body>
-</html>
+    cons
